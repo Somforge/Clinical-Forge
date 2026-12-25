@@ -25,16 +25,20 @@
  <header class="topbar"><div class="brand"><div class="brand-mark">C</div><span>CLINICAL FORGE</span></div><div class="user-area"><span id="userEmail"></span><button class="btn ghost" id="signOut">Sign out</button></div></header>
  <div class="layout"><aside class="sidebar"><div class="nav-label">WORKSPACE</div>
  <button class="nav-btn active" data-page="overview"><span class="nav-icon">⌂</span>Overview</button>
- <button class="nav-btn" data-page="topics"><span class="nav-icon">▤</span>Clinical topics</button>
- <button class="nav-btn" data-page="cases"><span class="nav-icon">⚕</span>Case simulations</button>
+ <button class="nav-btn" data-page="documents"><span class="nav-icon">▤</span>Document library</button>
+ <button class="nav-btn" data-page="dosage"><span class="nav-icon">＋</span>Dosage practice</button>
+ <button class="nav-btn" data-page="cases"><span class="nav-icon">⚕</span>Clinical cases</button>
+ <button class="nav-btn" data-page="papers"><span class="nav-icon">▧</span>Past papers</button>
+ <button class="nav-btn" data-page="schedule"><span class="nav-icon">▦</span>Study planner</button>
  <button class="nav-btn" data-page="logbook"><span class="nav-icon">▣</span>Personal logbook</button>
- <button class="nav-btn" data-page="guidelines"><span class="nav-icon">⌑</span>Guidelines library</button>
- <button class="nav-btn" data-page="notes"><span class="nav-icon">✎</span>Study notes</button>
  </aside><main class="main" id="mainContent"></main></div>
 </div>
 <div id="modalRoot"></div>
 <script type="module">
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.121.0';
+import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs';
+import mammoth from 'https://esm.sh/mammoth@1.9.0';
+pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs';
 const SUPABASE_URL='https://kmjicxbkorgnsrcqequs.supabase.co';
 const SUPABASE_KEY='sb_publishable_Lvo0S4wgj72ZoD0IWFYdrQ_kkt1PM7l';
 const db=createClient(SUPABASE_URL,SUPABASE_KEY);
@@ -65,18 +69,26 @@ function enter(user){currentUser=user;$('authView').classList.add('hidden');$('a
 document.querySelectorAll('.nav-btn').forEach(b=>b.addEventListener('click',()=>{activePage=b.dataset.page;document.querySelectorAll('.nav-btn').forEach(x=>x.classList.toggle('active',x===b));render()}));
 function dateFmt(v){if(!v)return '—';return new Date(v+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})}
 async function getRows(key){const c=configs[key];const {data,error}=await db.from(c.table).select('*').order(key==='logbook'?'entry_date':'created_at',{ascending:false});if(error)throw error;cache[key]=data||[];return cache[key]}
-async function render(){const root=$('mainContent');root.innerHTML='<div class="panel">Loading your workspace…</div>';try{if(activePage==='overview'){const counts=await Promise.all(Object.keys(configs).map(k=>getRows(k)));root.innerHTML=overview(counts);return}const rows=await getRows(activePage);root.innerHTML=collection(activePage,rows)}catch(e){root.innerHTML='<div class="panel"><h3>Unable to load this section</h3><p>'+esc(e.message)+'</p><p class="small">Check your connection and Supabase Data API permissions. Your records remain protected by row-level security.</p></div>'}}
+async function render(){const root=$('mainContent');root.innerHTML='<div class="panel">Loading your workspace…</div>';try{
+ if(activePage==='overview'){const counts=await Promise.all(Object.keys(configs).map(k=>getRows(k)));root.innerHTML=overview(counts);return}
+ if(activePage==='documents'||activePage==='papers'){await renderDocuments(activePage);return}
+ if(activePage==='schedule'){await renderSchedule();return}
+ if(activePage==='dosage'){await renderDosage();return}
+ if(activePage==='cases'){root.innerHTML=clinicalCasesPage();return}
+ if(!configs[activePage]){root.innerHTML='<div class="panel">This section is being prepared.</div>';return}
+ const rows=await getRows(activePage);root.innerHTML=collection(activePage,rows)
+ }catch(e){root.innerHTML='<div class="panel"><h3>Unable to load this section</h3><p>'+esc(e.message)+'</p><p class="small">Check your connection. Your records remain protected by row-level security.</p></div>'}}
 function overview(arr){const keys=Object.keys(configs),count=Object.fromEntries(keys.map((k,i)=>[k,arr[i].length]));return `
-<div class="page-head"><div><div class="eyebrow">YOUR WORKSPACE</div><h1>Clinical learning dashboard</h1><p>A structured space to study, practise and reflect.</p></div></div>
-<div class="stats"><div class="stat"><span>Clinical topics</span><strong>${count.topics}</strong></div><div class="stat"><span>Case simulations</span><strong>${count.cases}</strong></div><div class="stat"><span>Logbook entries</span><strong>${count.logbook}</strong></div><div class="stat"><span>Study notes</span><strong>${count.notes}</strong></div></div>
-<div class="panel"><h3>Continue building your clinical knowledge</h3><div class="quick-grid">
-<button class="quick" data-go="topics">▤<b>Clinical topics</b><span>Organise conditions, mechanisms and management.</span></button>
-<button class="quick" data-go="cases">⚕<b>Case simulations</b><span>Practise clinical reasoning using structured cases.</span></button>
-<button class="quick" data-go="logbook">▣<b>Personal logbook</b><span>Record activities, competencies and reflections.</span></button>
-<button class="quick" data-go="guidelines">⌑<b>Guidelines library</b><span>Keep track of trusted clinical references.</span></button>
-<button class="quick" data-go="notes">✎<b>Study notes</b><span>Save concise learning notes and sources.</span></button>
+<div class="page-head"><div><div class="eyebrow">YOUR WORKSPACE</div><h1>Clinical learning dashboard</h1><p>Your references, practice and study plan in one place.</p></div></div>
+<div class="stats"><div class="stat"><span>Clinical topics</span><strong>${count.topics}</strong></div><div class="stat"><span>Saved cases</span><strong>${count.cases}</strong></div><div class="stat"><span>Logbook entries</span><strong>${count.logbook}</strong></div><div class="stat"><span>Study notes</span><strong>${count.notes}</strong></div></div>
+<div class="panel"><h3>Your learning tools</h3><div class="quick-grid">
+<button class="quick" data-go="documents">▤<b>Document library</b><span>Upload guidelines, textbooks and past papers.</span></button>
+<button class="quick" data-go="dosage">＋<b>Drug dosage practice</b><span>Practise adult and paediatric calculations.</span></button>
+<button class="quick" data-go="cases">⚕<b>Clinical cases</b><span>Work through interactive specialty cases.</span></button>
+<button class="quick" data-go="papers">▧<b>Past papers</b><span>Find and practise questions from your papers.</span></button>
+<button class="quick" data-go="schedule">▦<b>Study planner</b><span>Plan rotations, topics and revision sessions.</span></button>
 </div></div>
-<div class="notice"><b>Clinical safety:</b> This is a learning workspace, not a clinical decision-support system. Verify current local protocols, check doses independently and work under appropriate senior supervision. Do not enter patient names, addresses, hospital numbers, photographs or other identifying information.</div>
+<div class="notice"><b>Clinical safety:</b> Clinical Forge is a learning platform, not a prescribing or clinical decision-support system. Drug recommendations must be verified against current Zambian guidance and senior supervision. Never upload identifiable patient records.</div>
 <div class="footer-note">Clinical Forge · Private personal learning workspace</div>`}
 function collection(key,rows){const c=configs[key];let cards=rows.map(r=>itemCard(key,r)).join('');return `
 <div class="page-head"><div><div class="eyebrow">LIBRARY / RECORDS</div><h1>${c.title}</h1><p>${rows.length} saved ${c.singular}${rows.length===1?'':'s'}.</p></div><button class="btn teal" id="addRecord">＋ Add ${c.singular}</button></div>
@@ -85,6 +97,85 @@ ${key==='cases'?'<div class="notice"><b>Building an interactive case:</b> Add th
 <div class="items" id="recordItems">${cards||'<div class="empty">Nothing here yet. Add your first '+esc(c.singular)+'.</div>'}</div>
 ${key==='logbook'?'<div class="notice">Keep logbook entries de-identified. Record learning activities and reflections only; never include patient-identifying details.</div>':''}
 <div class="footer-note">Your records are protected by Supabase authentication and row-level security.</div>`}
+
+// DOCUMENT LIBRARY: originals stay in a private Storage bucket; PDF/DOCX text is extracted in the browser.
+let activeDocumentId=null;
+function inferDocType(name){const n=name.toLowerCase();if(/past.?paper|exam|question/.test(n))return 'past_paper';if(/guideline|protocol|standard.?treatment/.test(n))return 'guideline';if(/formulary|drug|dosage|bnf/.test(n))return 'drug_reference';if(/textbook|book|chapter/.test(n))return 'textbook';return 'other'}
+function docTypeLabel(t){return ({guideline:'Clinical guideline',drug_reference:'Drug reference',textbook:'Textbook / chapter',past_paper:'Past paper',other:'Other document'})[t]||t}
+async function extractDocument(file){
+ const ext=file.name.toLowerCase().split('.').pop();
+ if(ext==='pdf'){const bytes=await file.arrayBuffer(),pdf=await pdfjsLib.getDocument({data:bytes}).promise,pages=[];for(let i=1;i<=pdf.numPages;i++){const page=await pdf.getPage(i),tc=await page.getTextContent();pages.push({page_number:i,text:tc.items.map(x=>x.str).join(' ').trim()})}return {pages,page_count:pdf.numPages}}
+ if(ext==='txt'){const text=await file.text();return {pages:[{page_number:1,text}],page_count:1}}
+ if(ext==='docx'){const result=await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()});return {pages:[{page_number:1,text:result.value}],page_count:1}}
+ throw new Error('For now, upload PDF, DOCX or TXT files.');
+}
+async function renderDocuments(mode){
+ const {data,error}=await db.from('reference_documents').select('*').order('created_at',{ascending:false});if(error)throw error;
+ const rows=(data||[]).filter(d=>mode==='papers'?d.document_type==='past_paper':true);
+ $('mainContent').innerHTML='<div class="page-head"><div><div class="eyebrow">YOUR REFERENCE COLLECTION</div><h1>'+(mode==='papers'?'Past papers':'Document library')+'</h1><p>Upload once. Keep the original and searchable extracted text together.</p></div><button class="btn teal" id="uploadDocument">＋ Upload document</button></div><div class="toolbar"><input class="search" id="documentSearch" placeholder="Search documents by title or type…"><span class="small">'+rows.length+' documents</span></div><div class="items" id="documentItems">'+(rows.length?rows.map(d=>'<article class="item" data-search="'+esc((d.title+' '+d.document_type+' '+(d.specialty||'')).toLowerCase())+'"><div class="meta">'+esc(docTypeLabel(d.document_type))+' · '+esc(d.extraction_status.replace('_',' '))+'</div><h3>'+esc(d.title)+'</h3><p>'+esc(d.original_filename)+' · '+(d.page_count||'—')+' pages</p><div class="item-actions"><button class="btn light" data-open-doc="'+d.id+'">Open / read</button><button class="btn danger" data-delete-doc="'+d.id+'">Delete</button></div></article>').join(''):'<div class="empty">No documents yet. Upload your first Zambian guideline, drug reference, textbook chapter or past paper.</div>')+'</div><div class="notice">PDF, DOCX and TXT are supported. Text-based PDFs are extracted page by page. Scanned PDFs without selectable text will be marked as needing OCR; the original is still retained.</div>';
+ $('uploadDocument').onclick=openDocumentUpload;
+ $('documentSearch').oninput=e=>{const q=e.target.value.toLowerCase();document.querySelectorAll('#documentItems .item').forEach(x=>x.classList.toggle('hidden',!x.dataset.search.includes(q)))};
+ $('documentItems').onclick=async e=>{const open=e.target.closest('[data-open-doc]');if(open){const doc=rows.find(x=>x.id===open.dataset.openDoc);if(doc)openDocumentReader(doc);return}const del=e.target.closest('[data-delete-doc]');if(del&&confirm('Delete this document and its extracted text?')){const doc=rows.find(x=>x.id===del.dataset.deleteDoc);await db.storage.from('clinical-forge-library').remove([doc.storage_path]);const {error}=await db.from('reference_documents').delete().eq('id',doc.id);if(error)alert(error.message);else renderDocuments(mode)}};
+}
+function openDocumentUpload(){
+ $('modalRoot').innerHTML='<div class="modal-backdrop" id="docBackdrop"><section class="modal"><div class="modal-head"><h2>Upload a reference</h2><button class="btn ghost" id="docClose">✕</button></div><p class="small">Choose a document. Clinical Forge will identify a likely category from its filename; you can change it if needed.</p><form id="docForm"><div class="field"><label>Document file</label><input id="docFile" type="file" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" required></div><div class="field"><label>Document title (optional)</label><input id="docTitle" placeholder="Uses filename if left blank"></div><div class="field"><label>Document category</label><select id="docType"><option value="guideline">Zambian / clinical guideline</option><option value="drug_reference">Drug formulary / dosage reference</option><option value="textbook">Recommended textbook / chapter</option><option value="past_paper">Past paper / examination</option><option value="other">Other learning resource</option></select></div><div id="docProgress"></div><div class="modal-actions"><button type="button" class="btn ghost" id="docCancel">Cancel</button><button class="btn teal" id="docSubmit">Upload and extract text</button></div></form></section></div>';
+ const close=()=>$('modalRoot').innerHTML='';$('docClose').onclick=close;$('docCancel').onclick=close;
+ $('docFile').onchange=()=>{const f=$('docFile').files[0];if(f){$('docType').value=inferDocType(f.name);if(!$('docTitle').value)$('docTitle').value=f.name.replace(/\.[^.]+$/,'')}};
+ $('docForm').onsubmit=async e=>{e.preventDefault();const file=$('docFile').files[0],btn=$('docSubmit');if(!file)return;if(file.size>6*1024*1024){$('docProgress').innerHTML='<div class="message error">This first uploader supports files up to 6 MB. Larger-file resumable upload is being added.</div>';return}
+ btn.disabled=true;btn.textContent='Uploading…';
+ try{
+  const path=currentUser.id+'/'+crypto.randomUUID()+'-'+file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
+  const up=await db.storage.from('clinical-forge-library').upload(path,file,{contentType:file.type||'application/octet-stream'});if(up.error)throw up.error;
+  const title=$('docTitle').value.trim()||file.name.replace(/\.[^.]+$/,'');
+  const ins=await db.from('reference_documents').insert({user_id:currentUser.id,title,original_filename:file.name,document_type:$('docType').value,storage_path:path,mime_type:file.type,file_size:file.size,extraction_status:'processing'}).select().single();if(ins.error)throw ins.error;
+  $('docProgress').innerHTML='<div class="message">File uploaded. Extracting text page by page…</div>';
+  const extracted=await extractDocument(file),hasText=extracted.pages.some(p=>p.text&&p.text.trim().length>15);
+  if(extracted.pages.length){const pageRows=extracted.pages.map(p=>({document_id:ins.data.id,user_id:currentUser.id,page_number:p.page_number,extracted_text:p.text||''}));const saved=await db.from('reference_document_pages').insert(pageRows);if(saved.error)throw saved.error}
+  const full=extracted.pages.map(p=>'[Page '+p.page_number+']\n'+p.text).join('\n\n');
+  const upd=await db.from('reference_documents').update({page_count:extracted.page_count,extracted_text:full,extraction_status:hasText?'completed':'needs_ocr'}).eq('id',ins.data.id);if(upd.error)throw upd.error;
+  close();await renderDocuments(activePage==='papers'?'papers':'documents');
+ }catch(err){$('docProgress').innerHTML='<div class="message error">'+esc(err.message)+'</div>';btn.disabled=false;btn.textContent='Try again'}
+ };
+}
+async function openDocumentReader(doc){
+ const {data,error}=await db.from('reference_document_pages').select('page_number,extracted_text').eq('document_id',doc.id).order('page_number');if(error){alert(error.message);return}
+ const body=(data||[]).map(p=>'<section class="runner-section"><h3>Page '+p.page_number+'</h3><div class="runner-copy">'+esc(p.extracted_text||'No selectable text found on this page.')+'</div></section>').join('');
+ $('modalRoot').innerHTML='<div class="modal-backdrop" id="readerBackdrop"><section class="modal" style="width:min(900px,100%)"><div class="modal-head"><h2>'+esc(doc.title)+'</h2><button class="btn ghost" id="readerClose">Close</button></div><p class="small">'+esc(docTypeLabel(doc.document_type))+' · '+esc(doc.original_filename)+' · '+esc(doc.extraction_status)+'</p><div style="max-height:65vh;overflow:auto">'+(body||'<div class="notice">No extracted text is available. This may be a scanned PDF requiring OCR.</div>')+'</div></section></div>';
+ $('readerClose').onclick=()=>$('modalRoot').innerHTML='';
+ $('readerBackdrop').onclick=e=>{if(e.target.id==='readerBackdrop')$('modalRoot').innerHTML=''};
+}
+async function renderSchedule(){
+ const {data,error}=await db.from('study_schedule').select('*').order('start_at');if(error)throw error;
+ const items=data||[];
+ $('mainContent').innerHTML='<div class="page-head"><div><div class="eyebrow">YOUR PERSONAL TIMETABLE</div><h1>Study planner</h1><p>Plan rotations, topics, revision and study sessions.</p></div><button class="btn teal" id="addSchedule">＋ Add to schedule</button></div><div class="items">'+(items.length?items.map(x=>'<article class="item"><div class="meta">'+esc(new Date(x.start_at).toLocaleString())+'</div><h3>'+esc(x.title)+'</h3><p>'+esc([x.activity_type,x.specialty,x.notes].filter(Boolean).join(' · '))+'</p><div class="item-actions"><button class="btn light" data-complete-schedule="'+x.id+'">'+(x.completed?'Mark incomplete':'Mark complete')+'</button><button class="btn danger" data-delete-schedule="'+x.id+'">Delete</button></div></article>').join(''):'<div class="empty">Your planner is empty. Add a rotation, topic, revision session or class.</div>')+'</div>';
+ $('addSchedule').onclick=openScheduleForm;
+ $('mainContent').onclick=async e=>{const done=e.target.closest('[data-complete-schedule]');if(done){const x=items.find(v=>v.id===done.dataset.completeSchedule);await db.from('study_schedule').update({completed:!x.completed}).eq('id',x.id);renderSchedule();return}const del=e.target.closest('[data-delete-schedule]');if(del&&confirm('Delete this schedule item?')){await db.from('study_schedule').delete().eq('id',del.dataset.deleteSchedule);renderSchedule()}};
+}
+function openScheduleForm(){
+ const now=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);
+ $('modalRoot').innerHTML='<div class="modal-backdrop" id="scheduleBackdrop"><section class="modal"><div class="modal-head"><h2>Add study activity</h2><button class="btn ghost" id="scheduleClose">✕</button></div><form id="scheduleForm"><div class="field"><label>What are you studying?</label><input id="scheduleTitle" placeholder="e.g. Paediatric respiratory conditions" required></div><div class="modal-grid"><div class="field"><label>Activity</label><select id="scheduleType"><option>Study</option><option>Clinical rotation</option><option>Lecture / class</option><option>Revision</option><option>Assessment</option><option>Personal target</option></select></div><div class="field"><label>Specialty / subject</label><input id="scheduleSpecialty" placeholder="e.g. Paediatrics"></div><div class="field"><label>Start</label><input id="scheduleStart" type="datetime-local" value="'+now+'" required></div><div class="field"><label>End</label><input id="scheduleEnd" type="datetime-local"></div></div><div class="field"><label>Notes (optional)</label><textarea id="scheduleNotes" placeholder="Topics to cover, objectives…"></textarea></div><div id="scheduleError"></div><div class="modal-actions"><button type="button" class="btn ghost" id="scheduleCancel">Cancel</button><button class="btn teal">Save to planner</button></div></form></section></div>';
+ const close=()=>$('modalRoot').innerHTML='';$('scheduleClose').onclick=close;$('scheduleCancel').onclick=close;
+ $('scheduleForm').onsubmit=async e=>{e.preventDefault();const start=new Date($('scheduleStart').value),end=$('scheduleEnd').value?new Date($('scheduleEnd').value):null;if(end&&end<start){$('scheduleError').innerHTML='<div class="message error">End time must be after start time.</div>';return}
+ const {error}=await db.from('study_schedule').insert({user_id:currentUser.id,title:$('scheduleTitle').value.trim(),activity_type:$('scheduleType').value,specialty:$('scheduleSpecialty').value.trim()||null,start_at:start.toISOString(),end_at:end?.toISOString()||null,notes:$('scheduleNotes').value.trim()||null});if(error){$('scheduleError').innerHTML='<div class="message error">'+esc(error.message)+'</div>';return}close();renderSchedule()
+ };
+}
+let currentDrill=null;
+function makeDrill(group){
+ const types=['weight','tablets','infusion','volume'];const type=types[Math.floor(Math.random()*types.length)];
+ if(type==='weight'){const wt=group==='adult'?Math.floor(50+Math.random()*40):+(Math.random()*24+2).toFixed(1),rate=+(Math.floor(5+Math.random()*26)/2).toFixed(1);return {group,type,question:'A hypothetical prescription specifies '+rate+' mg/kg per dose for a patient weighing '+wt+' kg. Calculate the amount in mg for one dose.',answer:+(rate*wt).toFixed(2),unit:'mg',explain:'Calculation only: prescribed mg/kg × weight in kg = amount per dose. This example is not a recommendation for any medicine.'}}
+ if(type==='tablets'){const dose=[250,500,750,1000,1250][Math.floor(Math.random()*5)],strength=[125,250,500][Math.floor(Math.random()*3)];return {group,type,question:'A hypothetical order specifies '+dose+' mg. Available tablets contain '+strength+' mg each. How many tablets make the prescribed amount?',answer:+(dose/strength).toFixed(2),unit:'tablets',explain:'Number of tablets = prescribed dose ÷ amount per tablet. Follow the actual product and prescription; this is an arithmetic exercise.'}}
+ if(type==='infusion'){const vol=[250,500,1000][Math.floor(Math.random()*3)],hours=[2,4,5,8][Math.floor(Math.random()*4)];return {group,type,question:'A hypothetical IV order is to administer '+vol+' mL evenly over '+hours+' hours using a pump. Calculate the rate in mL/hour.',answer:+(vol/hours).toFixed(2),unit:'mL/hour',explain:'Pump rate = total volume ÷ time in hours. This does not establish whether the fluid or rate is clinically appropriate.'}}
+ const dose=[100,250,500,750][Math.floor(Math.random()*4)],conc=[50,100,125,250][Math.floor(Math.random()*4)];return {group,type,question:'A hypothetical solution contains '+conc+' mg in 5 mL. A prescribed dose is '+dose+' mg. What volume in mL provides that amount?',answer:+(dose/(conc/5)).toFixed(2),unit:'mL',explain:'Concentration = mg ÷ mL. Volume required = prescribed mg ÷ concentration (mg/mL). Confirm the real product concentration and prescription.'}
+}
+async function renderDosage(){
+ const {data,error}=await db.from('dosage_practice_attempts').select('is_correct').order('created_at',{ascending:false}).limit(500);if(error)throw error;const attempts=data||[],correct=attempts.filter(x=>x.is_correct).length;
+ $('mainContent').innerHTML='<div class="page-head"><div><div class="eyebrow">CALCULATION WORKSHOP</div><h1>Drug dosage practice</h1><p>Repeated calculation drills for adult and paediatric contexts.</p></div></div><div class="stats"><div class="stat"><span>Attempts</span><strong>'+attempts.length+'</strong></div><div class="stat"><span>Correct</span><strong>'+correct+'</strong></div><div class="stat"><span>Accuracy</span><strong>'+(attempts.length?Math.round(correct/attempts.length*100):0)+'%</strong></div><div class="stat"><span>Practice mode</span><strong>∞</strong></div></div><div class="panel"><h3>Choose a calculation context</h3><div class="field"><label>Practice group</label><select id="drillGroup"><option value="paediatric">Paediatric calculations</option><option value="adult">Adult calculations</option><option value="general">General calculations</option></select></div><div class="field"><label>Answer</label><div id="drillQuestion" class="notice">Select Start practice to generate a calculation.</div><input id="drillAnswer" type="number" step="any" placeholder="Enter your answer" disabled></div><div id="drillFeedback"></div><div class="item-actions"><button class="btn teal" id="newDrill">Start practice</button><button class="btn light" id="checkDrill" disabled>Check answer</button><button class="btn ghost" id="nextDrill" disabled>Next question</button></div></div><div class="notice"><b>Important:</b> These are arithmetic-only examples using hypothetical prescriptions. They do not teach or recommend drug selection, actual mg/kg regimens, maximum doses, frequency, contraindications or clinical appropriateness. Those must come from your uploaded current Zambian guideline or formulary. Source-backed drug-specific drills will be added after the reference library and extraction pipeline are tested.</div>';
+ $('newDrill').onclick=()=>{currentDrill=makeDrill($('drillGroup').value);$('drillQuestion').textContent=currentDrill.question;$('drillAnswer').value='';$('drillAnswer').disabled=false;$('checkDrill').disabled=false;$('nextDrill').disabled=true;$('drillFeedback').innerHTML='';};
+ $('checkDrill').onclick=async()=>{if(!currentDrill)return;const v=Number($('drillAnswer').value);if(!$('drillAnswer').value||!Number.isFinite(v))return;const ok=Math.abs(v-currentDrill.answer)<0.011;$('drillFeedback').innerHTML='<div class="message '+(ok?'':'error')+'"><b>'+(ok?'Correct':'Not quite')+'</b> — answer: '+currentDrill.answer+' '+currentDrill.unit+'. '+esc(currentDrill.explain)+'</div>';$('checkDrill').disabled=true;$('nextDrill').disabled=false;await db.from('dosage_practice_attempts').insert({user_id:currentUser.id,topic:currentDrill.type,patient_group:currentDrill.group,question_data:{question:currentDrill.question,explanation:currentDrill.explain},user_answer:v,correct_answer:currentDrill.answer,unit:currentDrill.unit,is_correct:ok})};
+ $('nextDrill').onclick=()=>$('newDrill').click();
+}
+function clinicalCasesPage(){return '<div class="page-head"><div><div class="eyebrow">SPECIALTY-BASED LEARNING</div><h1>Clinical cases</h1><p>Interactive case library across your clinical rotations.</p></div></div><div class="panel"><h3>Case library is being populated</h3><p>Cases will be organised by Medicine, Paediatrics, Surgery, Obstetrics &amp; Gynaecology, ENT, and other rotations. Each case will reveal the history, examination and investigations progressively, then ask you to make clinical decisions.</p><p class="small">The case library will use your uploaded Zambian guidelines and reference documents where relevant. It will not present unsupported drug doses as facts.</p></div>'}
+
 function itemCard(key,r){let title=r.title||r.activity_type||r.clinical_area||'Untitled entry';let sub='';
  if(key==='topics')sub=[r.specialty,r.category,r.summary].filter(Boolean).join(' · ');
  if(key==='cases')sub=r.presentation;
